@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login | Offline Mesh Messenger</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="auth-page">
+    <main class="auth-card">
+        <div class="brand-icon">✉</div>
+        <h1>Welcome Back</h1>
+        <p class="subtitle">Log in with your registered username.</p>
+
+        {% if message %}
+            <div class="notice error">{{ message }}</div>
+        {% endif %}
+
+        <form method="POST" action="{{ url_for('login') }}" class="form-stack">
+            <label for="username">Username</label>
+            <input id="username" type="text" name="username"
+                   placeholder="Enter your username" maxlength="30" required autofocus>
+            <button type="submit" class="primary-button">Log In</button>
+        </form>
+
+        <p class="switch-link">New here? <a href="{{ url_for('index') }}">Create an account</a></p>
+        <p class="small-note">Demo version: sign-in uses a username only.</p>
+    </main>
+</body>
+</html>

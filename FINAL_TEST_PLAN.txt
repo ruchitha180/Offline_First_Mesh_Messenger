@@ -1,0 +1,51 @@
+OFFLINE-FIRST MESH MESSENGER - FINAL ACCEPTANCE TESTS
+
+A. Local software check
+1. Open a terminal in this project folder.
+2. Run: python verify_project.py
+3. Confirm all PASS lines appear.
+
+B. Two-device direct messaging
+1. Connect A and B to the same local Wi-Fi/LAN.
+2. Start the app on both devices and allow Python through Private firewall.
+3. Confirm each device discovers the other.
+4. Send messages in both directions and confirm Delivered on the sender.
+
+C. Three-device store-carry-forward
+1. Use separate local databases and different users on A, B and C.
+2. Arrange the test so A can reach B and B can reach C; do not give A a direct
+   path to C. Keep UDP discovery working on the LAN.
+3. Send from A to the user hosted on C.
+4. Verify B stores the message and later forwards it to C.
+5. Verify C receives it and the receipt returns to A.
+6. Record message ID, status, TTL, hop count and route path from diagnostics.
+
+D. Four-device scenario
+1. Repeat with A -> B -> C -> D.
+2. Verify the destination receives one copy, not repeated copies.
+3. Verify the receipt returns to A and the origin status becomes Delivered.
+
+E. Intermittent connectivity and persistence
+1. Temporarily make the next hop unavailable and send a message.
+2. Confirm the message remains queued/stored rather than disappearing.
+3. Restore connectivity and confirm forwarding resumes.
+4. Restart a relay laptop and confirm its locally stored message remains.
+
+F. TTL and duplicate handling
+1. Use a test message with a deliberately small TTL in a controlled test.
+2. Confirm a message with no remaining forwarding TTL is not forwarded further.
+3. Confirm a repeated message ID is not inserted as a second message.
+
+G. Internet-independent test
+1. Keep the local Wi-Fi router/access point running but disconnect its WAN/Internet.
+2. Confirm local discovery and message exchange still work.
+
+IMPORTANT
+- Each laptop must have its own messenger.db and local user account.
+- Do not copy the same populated database to all relay laptops.
+- Keep the Flask terminal running on each laptop.
+- A normal shared Wi-Fi/LAN is supported by this prototype; Bluetooth, Wi-Fi
+  Direct and ad-hoc radio mesh are not implemented.
+- Do not use this academic prototype for real emergency response or sensitive
+  messages. Its demonstration shared secret and username login are not
+  production-grade authentication or encryption.

@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Offline-First Mesh Messenger</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="mesh-app">
+<header class="app-header">
+  <div class="brand-lockup">
+    <div class="brand-mark">⌁</div>
+    <div>
+      <div class="brand-title">Offline-First Mesh Messenger</div>
+      <div class="brand-subtitle">DISASTER COMMUNICATION · STORE · CARRY · FORWARD</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <span class="signed-in"><span class="online-dot"></span>{{ username }}</span>
+    <a class="header-link" href="{{ url_for('diagnostics') }}">Network diagnostics</a>
+    <a class="header-link logout" href="{{ url_for('logout') }}">Log out</a>
+  </div>
+</header>
+
+<main class="dashboard-shell">
+  <section class="welcome-row">
+    <div>
+      <p class="eyebrow">LOCAL-FIRST EMERGENCY NETWORK</p>
+      <h1>Communication that keeps moving.</h1>
+      <p class="welcome-copy">Send messages and SOS alerts over nearby participating devices, even when the Internet is unavailable.</p>
+    </div>
+    <div class="node-chip"><span class="online-dot"></span><span>THIS DEVICE</span><strong id="node-short">Discovering…</strong></div>
+  </section>
+
+  {% if error_message %}<div class="notice error">{{ error_message }}</div>{% endif %}
+
+  <section class="stat-grid" aria-label="Network summary">
+    <article class="stat-card"><span class="stat-label">Nearby peers</span><strong id="stat-peers">—</strong><small id="stat-network">Searching local network</small></article>
+    <article class="stat-card"><span class="stat-label">Messages stored</span><strong id="stat-total">—</strong><small>Local message database</small></article>
+    <article class="stat-card"><span class="stat-label">Relay worker</span><strong id="stat-relay">Checking</strong><small>Background forwarding service</small></article>
+    <article class="stat-card"><span class="stat-label">Connection mode</span><strong>LAN / Offline</strong><small>No cloud messaging service</small></article>
+  </section>
+
+  <section class="sos-panel">
+    <div class="sos-icon">SOS</div>
+    <div class="sos-copy"><strong>Emergency broadcast</strong><span>Send a priority alert to nearby mesh devices. Relays carry it onward when peers become available.</span></div>
+    <div class="sos-controls">
+      <input id="emergency-message" type="text" maxlength="300" placeholder="Describe the emergency and location…" aria-label="Emergency message">
+      <button id="send-emergency-alert" class="sos-button" type="button">🚨 Send SOS alert</button>
+    </div>
+    <div id="alert-feedback" class="inline-feedback" role="status"></div>
+  </section>
+
+  <div id="incoming-alert-banner" class="incoming-alert-banner" role="alert" aria-live="assertive" hidden></div>
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+  <section class="workspace">
+    <aside class="network-sidebar">
+      <div class="panel-heading">
+        <div><p class="eyebrow">MESH OVERVIEW</p><h2>Network dashboard</h2></div>
+        <span class="live-pill"><span class="online-dot"></span> LIVE</span>
+      </div>
+
+      <div class="node-summary">
+        <div class="node-symbol">⌁</div>
+        <div><strong>{{ username }}</strong><small>Current node · Sender / Relay / Receiver</small></div>
+      </div>
+
+      <div class="section-title-row"><h3>Nearby mesh devices</h3><span id="peer-count" class="count-pill">0</span></div>
+      <p id="mesh-status" class="muted-copy">Searching for participating devices…</p>
+      <div id="mesh-peer-list" class="peer-list"><div class="empty-state compact">Waiting for nearby nodes.</div></div>
+
+      <div class="topology-block">
+        <div class="section-title-row"><h3>Network view</h3><span class="tiny-label">DISCOVERED</span></div>
+        <div id="topology-view" class="topology-view">
+          <div class="topology-node current"><span>YOU</span><strong>{{ username }}</strong></div>
+          <div class="topology-caption">Nearby nodes appear here when discovered</div>
+        </div>
+      </div>
+
+      <div class="section-title-row people-title"><h3>People</h3></div>
+      {% if users %}
+      <div class="contact-list">
+        {% for person in users %}
+        <a class="contact-item {% if person['username'] == selected_user %}active{% endif %}" href="{{ url_for('chat', user=person['username']) }}">
+          <span class="contact-avatar">{{ person['username'][0]|upper }}</span>
+          <span class="contact-name">{{ person['username'] }}</span>
+          <span class="contact-arrow">›</span>
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="empty-state compact">No other users discovered yet. Start the messenger on another laptop on the same local network.</div>
+      {% endif %}
+      <p class="sidebar-footnote">Peer discovery uses UDP broadcast on the local network. Keep this application running to participate as a relay.</p>
+    </aside>
+
+    <section class="chat-column">
+      <div class="chat-panel">
+        {% if selected_user %}
+        <div class="chat-heading">
+          <div class="contact-avatar large">{{ selected_user[0]|upper }}</div>
+          <div class="chat-person"><h2>{{ selected_user }}</h2><p>Private mesh conversation <span class="separator-dot">·</span> Messages refresh automatically</p></div>
+          <span class="chat-mode"><span class="online-dot"></span> LOCAL MESH</span>
+        </div>
+
+        <div class="message-status-legend">
+          <span><i class="legend-dot pending"></i> Waiting</span>
+          <span><i class="legend-dot stored"></i> Stored</span>
+          <span><i class="legend-dot forwarded"></i> Forwarded</span>
+          <span><i class="legend-dot delivered"></i> Delivered</span>
+          <span><i class="legend-dot expired"></i> Expired</span>
+        </div>
+
+        <div id="message-list" class="message-list" data-current-user="{{ username }}" data-other-user="{{ selected_user }}">
+          {% for item in messages %}
+          <article class="message-bubble {% if item['sender'] == username %}mine{% else %}theirs{% endif %}" data-message-id="{{ item.get('message_id','') }}" data-message-status="{{ item.get('status','pending') }}">
+            <div class="message-topline"><span class="message-author">{{ item['sender'] }}</span><span class="message-state {{ item.get('status','pending') }}">{{ item.get('status','pending')|title }}</span></div>
+            <div class="message-text">{{ item['message'] }}</div>
+            <div class="message-meta"><time>{{ item['created_at'] }}</time><span>To {{ item['receiver'] }}</span><span>ID {{ item.get('message_id','')[:8] }}</span><span>TTL {{ item.get('ttl', '—') }}</span><span>{{ item.get('hop_count', 0) }} hops</span><span>Path {{ item.get('route_nodes', [])|join(' → ') or 'Not relayed' }}</span></div>
+          </article>
+          {% else %}
+          <div class="empty-chat"><div class="empty-chat-icon">✉</div><strong>No messages yet</strong><span>Send a message to start this conversation.</span></div>
+          {% endfor %}
+        </div>
+
+        <form method="POST" action="{{ url_for('chat') }}" class="send-form">
+          <input type="hidden" name="receiver" value="{{ selected_user }}">
+          <input type="text" name="message" placeholder="Write a message…" maxlength="2000" required autocomplete="off" aria-label="Write a message">
+          <button type="submit" class="send-button">Send message <span>➤</span></button>
+        </form>
+        <p class="chat-footnote">Messages are stored locally and relayed through discovered peers. A Delivered status is shown when an end-to-end receipt reaches the sender.</p>
+        {% else %}
+        <div class="welcome-chat"><div class="empty-chat-icon">⌁</div><h2>Welcome, {{ username }}!</h2><p>Open the messenger on another laptop to discover nearby users and begin a conversation.</p></div>
+        {% endif %}
+      </div>
+
+      <section class="tracking-panel">
+        <div class="panel-heading"><div><p class="eyebrow">MESSAGE LIFECYCLE</p><h2>Delivery tracking</h2></div><span class="tiny-label">LIVE DATABASE COUNTS</span></div>
+        <div class="tracking-grid">
+          <div class="tracking-item"><span class="tracking-dot pending"></span><div><strong id="count-pending">0</strong><small>Waiting</small></div></div>
+          <div class="tracking-item"><span class="tracking-dot stored"></span><div><strong id="count-stored">0</strong><small>Stored</small></div></div>
+          <div class="tracking-item"><span class="tracking-dot forwarded"></span><div><strong id="count-forwarded">0</strong><small>Forwarded</small></div></div>
+          <div class="tracking-item"><span class="tracking-dot delivered"></span><div><strong id="count-delivered">0</strong><small>Delivered</small></div></div>
+          <div class="tracking-item"><span class="tracking-dot expired"></span><div><strong id="count-expired">0</strong><small>Expired</small></div></div>
+        </div>
+      </section>
+    </section>
+  </section>
+
+  <section class="relay-queue-panel">
+    <div class="panel-heading"><div><p class="eyebrow">STORE · CARRY · FORWARD</p><h2>Local relay queue</h2></div><span class="tiny-label">MESSAGES CARRIED BY THIS NODE</span></div>
+    <div id="relay-queue-list" class="relay-queue-list"><div class="empty-state">Checking locally stored relay messages…</div></div>
+  </section>
+
+  <section class="alert-history-panel">
+    <div class="panel-heading"><div><p class="eyebrow">EMERGENCY COMMUNICATION</p><h2>Alert centre</h2></div><button type="button" id="refresh-alert-history" class="secondary-button">Refresh history</button></div>
+    <div id="alert-history-list" class="alert-history-grid"><div class="empty-state">Loading emergency alert history…</div></div>
+  </section>
+
+  <footer class="page-footer">OFFLINE-FIRST MESH MESSENGER <span>·</span> Communicate · Store · Carry · Forward</footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const messageList = $("message-list");
+const currentUser = messageList?.dataset.currentUser || "";
+const otherUser = messageList?.dataset.otherUser || "";
+const initialMessageBubbles = messageList ? [...messageList.querySelectorAll("[data-message-id]")] : [];
+const knownMessageIds = new Set(initialMessageBubbles.map(x => x.dataset.messageId).filter(Boolean));
+const knownStatuses = new Map(initialMessageBubbles.map(x => [x.dataset.messageId, x.dataset.messageStatus || "pending"]));
+
+function addToast(title, body, kind="info") {
+  const stack = $("toast-stack");
+  if (!stack) return;
+  const toast = document.createElement("div");
+  toast.className = "toast " + kind;
+  const strong = document.createElement("strong");
+  strong.textContent = title;
+  const span = document.createElement("span");
+  span.textContent = body;
+  toast.append(strong, span);
+  stack.appendChild(toast);
+  setTimeout(() => toast.remove(), 6500);
+}
+function desktopNotify(title, body) {
+  if ("Notification" in window && Notification.permission === "granted") {
+    try { new Notification(title, {body}); } catch (_) {}
+  }
+}
+function statusClass(status) {
+  return ["pending","stored","forwarded","delivered","expired"].includes(status) ? status : "pending";
+}
+function renderMessage(item) {
+  const bubble = document.createElement("article");
+  bubble.className = "message-bubble " + (item.sender === currentUser ? "mine" : "theirs");
+  bubble.dataset.messageId = item.message_id || "";
+  const top = document.createElement("div"); top.className = "message-topline";
+  const author = document.createElement("span"); author.className = "message-author"; author.textContent = item.sender;
+  const state = document.createElement("span"); state.className = "message-state " + statusClass(item.status);
+  state.textContent = (item.status || "pending").replace(/^\w/, c => c.toUpperCase());
+  top.append(author, state);
+  const body = document.createElement("div"); body.className = "message-text"; body.textContent = item.message;
+  const meta = document.createElement("div"); meta.className = "message-meta";
+  const time = document.createElement("time"); time.textContent = item.created_at || "";
+  const ttl = document.createElement("span"); ttl.textContent = "TTL " + (item.ttl ?? "—");
+  const hops = document.createElement("span"); hops.textContent = (item.hop_count ?? 0) + " hops";
+  meta.append(time, ttl, hops); bubble.append(top, body, meta);
+  return bubble;
+}
+
+async function refreshMessages() {
+  if (!messageList || !otherUser) return;
+  try {
+    const response = await fetch("{{ url_for('api_messages') }}?user=" + encodeURIComponent(otherUser), {cache:"no-store"});
+    if (!response.ok) return;
+    const items = await response.json();
+    for (const item of items) {
+      const id = item.message_id || "";
+      const nextStatus = item.status || "pending";
+      const previousStatus = knownStatuses.get(id);
+      if (id && previousStatus && previousStatus !== nextStatus && item.sender === currentUser) {
+        const labels = {
+          pending: "Message is waiting for a relay",
+          stored: "Message stored on a relay device",
+          forwarded: "Message forwarded to a neighboring device",
+          delivered: "Message delivered to the destination",
+          expired: "Message expired before delivery"
+        };
+        addToast("Message status updated", labels[nextStatus] || nextStatus, nextStatus === "expired" ? "emergency" : "info");
+      }
+      if (id) knownStatuses.set(id, nextStatus);
+    }
+    const signature = JSON.stringify(items);
+    if (signature === messageList.dataset.signature) return;
+    messageList.dataset.signature = signature;
+    messageList.replaceChildren();
+    if (!items.length) {
+      const empty = document.createElement("div"); empty.className = "empty-chat";
+      empty.innerHTML = '<div class="empty-chat-icon">✉</div><strong>No messages yet</strong><span>Send a message to start this conversation.</span>';
+      messageList.appendChild(empty);
+    } else {
+      items.forEach(item => messageList.appendChild(renderMessage(item)));
+      messageList.scrollTop = messageList.scrollHeight;
+    }
+  } catch (_) {}
+}
+if (messageList) { refreshMessages(); setInterval(refreshMessages, 2200); }
+
+async function refreshNetwork() {
+  try {
+    const response = await fetch("{{ url_for('api_mesh_status') }}", {cache:"no-store"});
+    if (!response.ok) throw new Error("network status unavailable");
+    const data = await response.json();
+    const peers = data.peers || [];
+    $("stat-peers").textContent = peers.length;
+    $("peer-count").textContent = peers.length;
+    $("stat-network").textContent = peers.length ? "Participating devices discovered" : "Waiting for nearby devices";
+    $("stat-total").textContent = data.total_messages ?? 0;
+    $("stat-relay").textContent = data.relay_running ? "Running" : "Stopped";
+    $("stat-relay").className = data.relay_running ? "state-good" : "state-warn";
+    $("node-short").textContent = (data.node_id || "").slice(0, 12) || "Local node";
+    $("mesh-status").textContent = peers.length ? peers.length + " device(s) discovered on the local network." : "No nearby messenger devices discovered yet.";
+    const counts = data.status_counts || {};
+    ["pending","stored","forwarded","delivered","expired"].forEach(k => {
+      const el = $("count-" + k); if (el) el.textContent = counts[k] || 0;
+    });
+    const list = $("mesh-peer-list"); list.replaceChildren();
+    const topology = $("topology-view"); topology.replaceChildren();
+    const current = document.createElement("div"); current.className = "topology-node current";
+    current.innerHTML = "<span>THIS NODE</span><strong></strong>"; current.querySelector("strong").textContent = currentUser;
+    topology.appendChild(current);
+    if (!peers.length) {
+      const empty = document.createElement("div"); empty.className = "empty-state compact"; empty.textContent = "Waiting for nearby nodes."; list.appendChild(empty);
+      const caption = document.createElement("div"); caption.className = "topology-caption"; caption.textContent = "No peer links discovered yet"; topology.appendChild(caption);
+    }
+    peers.forEach(peer => {
+      const card = document.createElement("div"); card.className = "peer-card";
+      const head = document.createElement("div"); head.className = "peer-card-head";
+      const dot = document.createElement("span"); dot.className = "online-dot";
+      const ip = document.createElement("strong"); ip.textContent = peer.host + ":" + peer.port;
+      head.append(dot, ip);
+      const users = document.createElement("small"); users.textContent = (peer.usernames || []).join(", ") || "Messenger node";
+      const seen = document.createElement("small"); seen.textContent = "Last seen " + peer.last_seen_seconds + "s ago";
+      card.append(head, users, seen); list.appendChild(card);
+      const link = document.createElement("div"); link.className = "topology-link"; link.textContent = "↕";
+      const node = document.createElement("div"); node.className = "topology-node";
+      const label = document.createElement("span"); label.textContent = "PEER NODE";
+      const name = document.createElement("strong"); name.textContent = peer.usernames?.[0] || peer.host;
+      node.append(label, name); topology.append(link, node);
+    });
+  } catch (_) {
+    $("mesh-status").textContent = "Network status unavailable. Retrying…";
+  }
+}
+refreshNetwork(); setInterval(refreshNetwork, 4000);
+
+async function refreshRelayQueue() {
+  const container = $("relay-queue-list");
+  if (!container) return;
+  try {
+    const response = await fetch("{{ url_for('api_mesh_queue') }}", {cache:"no-store"});
+    if (!response.ok) return;
+    const data = await response.json();
+    container.replaceChildren();
+    const messages = data.messages || [];
+    if (!messages.length) {
+      const empty = document.createElement("div"); empty.className = "empty-state";
+      empty.textContent = "No messages are currently being carried by this device.";
+      container.appendChild(empty); return;
+    }
+    messages.forEach(item => {
+      const card = document.createElement("article"); card.className = "relay-queue-item";
+      const heading = document.createElement("div"); heading.className = "relay-queue-heading";
+      const title = document.createElement("strong"); title.textContent = item.sender + " → " + item.receiver;
+      const status = document.createElement("span"); status.className = "message-state " + statusClass(item.status); status.textContent = item.status;
+      heading.append(title, status);
+      const details = document.createElement("small");
+      details.textContent = "ID " + String(item.message_id || "").slice(0,8) + " · TTL " + item.ttl + " · " + item.hop_count + " hops";
+      const path = document.createElement("small"); path.textContent = "Path " + ((item.route_nodes || []).join(" → ") || "Not relayed");
+      card.append(heading, details, path); container.appendChild(card);
+    });
+  } catch (_) {}
+}
+refreshRelayQueue(); setInterval(refreshRelayQueue, 5000);
+
+// Global inbox notifications work even when another conversation is selected.
+let lastIncomingMessageId = 0;
+async function initialiseMessageCursor() {
+  try {
+    const r = await fetch("{{ url_for('api_messages_latest') }}", {cache:"no-store"});
+    if (r.ok) lastIncomingMessageId = Number((await r.json()).latest_id || 0);
+  } catch (_) {}
+}
+async function pollIncomingMessages() {
+  try {
+    const r = await fetch("{{ url_for('api_messages_incoming') }}?after=" + encodeURIComponent(lastIncomingMessageId), {cache:"no-store"});
+    if (!r.ok) return;
+    const data = await r.json();
+    for (const item of data.messages || []) {
+      lastIncomingMessageId = Math.max(lastIncomingMessageId, Number(item.id));
+      if (item.sender !== currentUser) {
+        addToast("New message from " + item.sender, item.message, "message");
+        desktopNotify("New message from " + item.sender, item.message);
+      }
+    }
+  } catch (_) {}
+}
+initialiseMessageCursor().then(() => { pollIncomingMessages(); setInterval(pollIncomingMessages, 2200); });
+
+// Request desktop-notification permission only after the user interacts with the app.
+document.addEventListener("click", async () => {
+  if ("Notification" in window && Notification.permission === "default") {
+    try { await Notification.requestPermission(); } catch (_) {}
+  }
+}, {once:true});
+
+let lastAlertId = 0;
+async function initialiseAlertCursor() {
+  try {
+    const r = await fetch("{{ url_for('api_alerts_latest') }}", {cache:"no-store"});
+    if (r.ok) lastAlertId = Number((await r.json()).latest_id || 0);
+  } catch (_) {}
+}
+function showIncomingAlert(item) {
+  const banner = $("incoming-alert-banner");
+  banner.hidden = false;
+  banner.textContent = "🚨 EMERGENCY ALERT · " + item.title + " — " + item.message + " (from " + item.sender + ")";
+  addToast("Emergency alert from " + item.sender, item.message, "emergency");
+  desktopNotify("🚨 " + item.title, item.message + " — " + item.sender);
+}
+async function pollIncomingAlerts() {
+  try {
+    const r = await fetch("{{ url_for('api_alerts') }}?after=" + encodeURIComponent(lastAlertId), {cache:"no-store"});
+    if (!r.ok) return;
+    const data = await r.json();
+    for (const item of data.alerts || []) {
+      lastAlertId = Math.max(lastAlertId, Number(item.id));
+      showIncomingAlert(item);
+    }
+  } catch (_) {}
+}
+const alertButton = $("send-emergency-alert");
+alertButton?.addEventListener("click", async () => {
+  const input = $("emergency-message"), feedback = $("alert-feedback");
+  const message = input.value.trim();
+  if (!message) { feedback.textContent = "Enter the emergency details first."; return; }
+  alertButton.disabled = true; feedback.textContent = "Saving alert to the local database…";
+  try {
+    const r = await fetch("{{ url_for('send_emergency_alert') }}", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({title:"OFFLINE EMERGENCY ALERT", message})
+    });
+    const result = await r.json();
+    if (!r.ok || !result.success) throw new Error(result.error || "Unable to save alert.");
+    feedback.textContent = "Alert stored locally and queued for mesh forwarding.";
+    addToast("SOS alert created", "Stored locally and queued for nearby peers.", "emergency");
+    input.value = ""; loadAlertHistory();
+  } catch (e) { feedback.textContent = e.message; }
+  finally { alertButton.disabled = false; }
+});
+initialiseAlertCursor().then(() => { pollIncomingAlerts(); setInterval(pollIncomingAlerts, 2200); });
+
+const historyContainer = $("alert-history-list");
+async function loadAlertHistory() {
+  if (!historyContainer) return;
+  try {
+    const r = await fetch("{{ url_for('api_alerts_history') }}", {cache:"no-store"});
+    if (!r.ok) throw new Error();
+    const data = await r.json();
+    historyContainer.replaceChildren();
+    if (!data.alerts?.length) {
+      const empty = document.createElement("div"); empty.className = "empty-state"; empty.textContent = "No emergency alerts recorded yet."; historyContainer.appendChild(empty); return;
+    }
+    data.alerts.forEach(alert => {
+      const card = document.createElement("article"); card.className = "alert-history-item";
+      const head = document.createElement("div"); head.className = "alert-history-head";
+      const title = document.createElement("strong"); title.textContent = "🚨 " + alert.title;
+      const direction = document.createElement("span"); direction.className = alert.direction === "Received" ? "alert-received" : "alert-sent"; direction.textContent = alert.direction;
+      head.append(title, direction);
+      const message = document.createElement("p"); message.textContent = alert.message;
+      const meta = document.createElement("small"); meta.textContent = "From " + alert.sender + " · " + (alert.created_at || "time unavailable") + " · " + (alert.hop_count || 0) + " hops";
+      card.append(head, message, meta); historyContainer.appendChild(card);
+    });
+  } catch (_) { historyContainer.textContent = "Unable to load alert history. Please refresh."; }
+}
+$("refresh-alert-history")?.addEventListener("click", loadAlertHistory);
+loadAlertHistory(); setInterval(loadAlertHistory, 7000);
+</script>
+</body>
+</html>
